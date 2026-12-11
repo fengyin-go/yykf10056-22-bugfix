@@ -31,6 +31,31 @@ export type PageResult = {
 export type ActionResult = {
   ok: boolean
   message: string
+  entry?: EntryRow | null
+  receipt?: ReleaseReceipt | null
+}
+
+export type ReceiptChange = {
+  id: number
+  reason?: string
+  matched_fields?: string[]
+  consumed_by_request_id?: string
+  [field: string]: unknown
+}
+
+export type ReleaseReceipt = {
+  request_id: string
+  receipt_no: string
+  plan_id: number
+  plan_version: string
+  covered_fields: string[]
+  status: '阻塞' | '已生效'
+  consumed_changes: ReceiptChange[]
+  blocking_changes: ReceiptChange[]
+  out_of_scope_changes: ReceiptChange[]
+  already_consumed_changes: ReceiptChange[]
+  attempts: { attempt: number; status: string; blocking_change_ids: number[]; consumed_change_ids: number[]; at: string }[]
+  [field: string]: unknown
 }
 
 export type OverviewResult = {

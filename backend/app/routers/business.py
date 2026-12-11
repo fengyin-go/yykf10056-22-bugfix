@@ -113,6 +113,48 @@ def change_hold_plan():
     return svc.check_hold_plan()
 
 
+@router.get("/change-verify/{change_id}")
+def change_verify(change_id: int):
+    """变更核验回执：这笔签收被哪次发布消费，或归下次发布。"""
+    svc = SERVICES.get("change")
+    if not svc:
+        raise HTTPException(500, "change 服务未就绪")
+    result = svc.signature_receipt(change_id)
+    if not result.get("ok"):
+        raise HTTPException(404, result.get("message", "核验失败"))
+    return result
+
+
+@router.get("/release-receipt/{request_id}")
+def release_receipt(request_id: str):
+    """按原发布申请号取回核验回执（响应丢失后的回查入口）。"""
+    svc = SERVICES.get("seasonplan")
+    if not svc:
+        raise HTTPException(500, "seasonplan 服务未就绪")
+    result = svc.receipt(request_id)
+    if not result.get("ok"):
+        raise HTTPException(404, result.get("message", "回执不存在"))
+    return result
+
+
+@router.post("/release-receipt/{request_id}/continue")
+def release_receipt_continue(request_id: str, operator: str | None = Query(default=None)):
+    """用原发布申请继续办理：签收被拦的变更后重新核对同一份申请。"""
+    svc = SERVICES.get("seasonplan")
+    if not svc:
+        raise HTTPException(500, "seasonplan 服务未就绪")
+    return svc.release_continue(request_id, operator=operator)
+
+
+@router.get("/seasonplan-receipts/{plan_id}")
+def seasonplan_receipts(plan_id: int):
+    """季末计划的全部发布核验回执。"""
+    svc = SERVICES.get("seasonplan")
+    if not svc:
+        raise HTTPException(500, "seasonplan 服务未就绪")
+    return svc.receipts(plan_id)
+
+
 @router.get("/progress-dashboard")
 def progress_dashboard():
     """进度看板 → 汇总所有模块状态"""

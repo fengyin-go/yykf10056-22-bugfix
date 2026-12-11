@@ -19,6 +19,7 @@ class ActionResult(BaseModel):
     ok: bool
     message: str
     entry: dict[str, Any] | None = None
+    receipt: dict[str, Any] | None = None
 
 
 class EntryPayload(BaseModel):
@@ -29,3 +30,6 @@ class EntryPayload(BaseModel):
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+    # 发布申请号：响应丢失后凭它取回原核验结果，也是“不能重复消费签收”的凭据。
+    request_id: str | None = None
+    operator: str | None = None

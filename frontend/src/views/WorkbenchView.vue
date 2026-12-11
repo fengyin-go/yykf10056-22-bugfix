@@ -101,7 +101,30 @@
           </button>
         </article>
       </div>
-      <pre v-if="crossResult" class="cross-result" data-testid="cross-result">{{ formattedResult }}</pre>
+      <form v-if="meta.key === 'seasonplan'" class="filter-bar release-bar" @submit.prevent="fetchReceipt">
+        <label class="filter-item">
+          <span>发布申请号</span>
+          <input v-model="releaseRequestId" data-testid="release-request-id" placeholder="响应丢失后凭原申请号取回回执" />
+        </label>
+        <label class="filter-item">
+          <span>经办人</span>
+          <input v-model="releaseOperator" data-testid="release-operator" placeholder="经办人" />
+        </label>
+        <button class="btn" data-testid="fetch-receipt" type="submit">按原申请取回回执</button>
+        <button class="btn" data-testid="continue-release" type="button" @click="onContinueRelease">用原申请继续办理</button>
+      </form>
+
+      <pre v-if="releaseReceipt" class="cross-result" data-testid="release-receipt">{{ prettyReceipt }}</pre>
+
+      <div v-if="meta.key === 'change'" class="filter-bar">
+        <label class="filter-item">
+          <span>变更单编号</span>
+          <input v-model="verifyChangeId" data-testid="verify-change-id" placeholder="输入变更单 id 查核验回执" />
+        </label>
+        <button class="btn" data-testid="fetch-verify" type="button" @click="fetchVerification">读取变更核验回执</button>
+      </div>
+
+      <pre v-if="changeVerification" class="cross-result" data-testid="change-verify">{{ prettyVerification }}</pre>
     </div>
   </section>
 </template>
@@ -110,14 +133,17 @@
 import { computed, onMounted, ref } from 'vue'
 
 import {
+  continueRelease as continueReleaseRequest,
   createEntry,
   downloadEntries,
+  fetchChangeVerification,
+  fetchReleaseReceipt,
   listEntries,
   moduleMeta,
   runAction as applyAction,
   CROSS_MODULE_MAP,
 } from '@/api/backend-service'
-import type { EntryRow } from '@/data/types'
+import type { EntryRow, ReleaseReceipt } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
@@ -182,11 +208,78 @@ async function submitCreate() {
 async function runAction(action: string, row: EntryRow) {
   errorMessage.value = ''
   try {
-    const result = await applyAction(meta.key, Number(row.id), action)
+    const requestId = action === '发布计划' ? newPublishRequest(row) : undefined
+    const result = await applyAction(meta.key, Number(row.id), action, {
+      requestId,
+      operator: releaseOperator.value || undefined,
+    })
+    if (action === '发布计划' && result.receipt) {
+      releaseRequestId.value = result.receipt.request_id
+      releaseReceipt.value = result.receipt
+    }
     if (!result.ok) throw new Error(result.message)
     await reload()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '操作失败'
+  }
+}
+
+// 每次发布申请用独立的申请号；响应丢失时凭它取回原核验结果。
+let publishSeq = 0
+function newPublishRequest(row: EntryRow): string {
+  publishSeq += 1
+  const stamp = new Date().toISOString().replace(/[-:.TZ]/g, '')
+  return `PLAN-${row.id}-${stamp}-${publishSeq}`
+}
+
+const releaseRequestId = ref('')
+const releaseOperator = ref('')
+const releaseReceipt = ref<ReleaseReceipt | null>(null)
+const prettyReceipt = computed(() =>
+  releaseReceipt.value ? JSON.stringify(releaseReceipt.value, null, 2) : '',
+)
+
+async function fetchReceipt() {
+  errorMessage.value = ''
+  try {
+    const payload = await fetchReleaseReceipt(releaseRequestId.value.trim())
+    releaseReceipt.value = payload.receipt as ReleaseReceipt
+  } catch (error) {
+    releaseReceipt.value = null
+    errorMessage.value = error instanceof Error ? error.message : '核验回执读取失败'
+  }
+}
+
+async function onContinueRelease() {
+  errorMessage.value = ''
+  try {
+    const payload = await continueReleaseRequest(
+      releaseRequestId.value.trim(),
+      releaseOperator.value || undefined,
+    )
+    releaseReceipt.value = payload.receipt as ReleaseReceipt
+    if (!payload.ok) errorMessage.value = String(payload.message ?? '原发布仍未通过核验')
+    await reload()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '原发布继续办理失败'
+  }
+}
+
+const verifyChangeId = ref('')
+const changeVerification = ref<Record<string, unknown> | null>(null)
+const prettyVerification = computed(() =>
+  changeVerification.value ? JSON.stringify(changeVerification.value, null, 2) : '',
+)
+
+async function fetchVerification() {
+  errorMessage.value = ''
+  try {
+    const id = Number(verifyChangeId.value.trim())
+    if (!Number.isFinite(id) || id <= 0) throw new Error('请输入有效的变更单编号')
+    changeVerification.value = await fetchChangeVerification(id)
+  } catch (error) {
+    changeVerification.value = null
+    errorMessage.value = error instanceof Error ? error.message : '变更核验回执读取失败'
   }
 }
 
@@ -222,7 +315,9 @@ async function fetchCrossData(endpoint: string) {
   try {
     const id = rows.value.length > 0 ? String(rows.value[0].id) : '1'
     let url = `/api/business/${endpoint}`
-    if (!endpoint.includes('dashboard') && !endpoint.includes('freeze') && !endpoint.includes('hold-plan')) {
+    if (endpoint.includes('verify')) {
+      url = `${url}/${verifyChangeId.value.trim() || id}`
+    } else if (!endpoint.includes('dashboard') && !endpoint.includes('freeze') && !endpoint.includes('hold-plan') && !endpoint.includes('receipt')) {
       url = `${url}/${id}`
     }
     const response = await request(url)

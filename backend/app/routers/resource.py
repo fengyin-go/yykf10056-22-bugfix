@@ -94,5 +94,27 @@ def create_entry(module: str, payload: EntryPayload) -> ActionResult:
 @router.post("/{module}/{entry_id}/actions", response_model=ActionResult)
 def run_action(module: str, entry_id: int, payload: ActionPayload) -> ActionResult:
     service = require_service(module)
-    entry, message = service.run_action(entry_id, payload.action.strip())
-    return ActionResult(ok=entry is not None, message=message, entry=entry)
+    action = payload.action.strip()
+    context = {
+        "request_id": payload.request_id,
+        "operator": payload.operator,
+        "remark": payload.remark,
+    }
+    if action == "发布计划" and hasattr(service, "release"):
+        # 发布走核验流程：一次调用同时完成范围核对、签收消费和回执落库。
+        # 阻塞时照样返回已登记的计划与回执，经办人可凭申请号继续办理。
+        release = service.release(entry_id, context["request_id"], payload.operator)
+        return ActionResult(
+            ok=release.get("ok", False),
+            message=release.get("message", ""),
+            entry=release.get("entry"),
+            receipt=release.get("receipt"),
+        )
+    entry, message = service.run_action(entry_id, action, context)
+    receipt = None
+    if action == "签收变更" and entry is not None:
+        # 签收回执说明这笔签收归本次发布还是下次发布。
+        receipt = service.signature_receipt(entry_id)
+    return ActionResult(
+        ok=entry is not None, message=message, entry=entry, receipt=receipt
+    )

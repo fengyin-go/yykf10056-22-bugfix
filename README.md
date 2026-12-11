@@ -63,17 +63,37 @@ npm run dev
 | 烘干批次 | `drying` | 烘干批次 | 批次编号、进粮日期、水分率 |
 | 仓储记录 | `storage` | 仓储记录 | 入库日期、仓号柜号、入库重量 |
 | 品质检测 | `quality` | 品质检测 | 检测日期、样本编号、检测项目 |
-| 变更签收 | `change` | 变更单 | 变更事项、影响田块、生效日期 |
+| 变更签收 | `change` | 变更单 | 变更事项、影响田块、生效日期、生效版本 |
 | 田管进度 | `progress` | 田管进度 | 田块编号、当前阶段、完成率 |
 | 农事笔记 | `note` | 农事笔记 | 记录日期、田块编号、观察内容 |
 | 农技交接 | `handover` | 交接单 | 交出人员、接班农技、遗留事项 |
-| 季末计划 | `seasonplan` | 季末计划 | 季度名称、耕种方案、植保方案 |
+| 季末计划 | `seasonplan` | 季末计划 | 季度名称、耕种方案、植保方案、覆盖田块、生效版本 |
 | 产量记录 | `cropyield` | 产量记录 | 田块编号、实收产量、亩产公斤 |
 | 测土配方 | `soil` | 测土配方 | 采样日期、氮含量、磷含量 |
+
+## 季末计划发布与变更核验
+
+发布是否放行只看“计划当前发布版本 + `覆盖田块`”，不再按版本一刀切：
+
+- 同版本、影响 `覆盖田块` 的待签变更才阻塞发布；影响其他田块的待签项不阻塞。
+- 同版本、影响 `覆盖田块` 且已签收的变更，由本次发布消费；同一笔签收只能被一次发布消费。
+- 签收时锁定 `签收版本 / 签收田块 / 签收计划`，同田块签收版本必须与计划发布版本一致。
+
+发布凭据：
+
+| 接口 | 用途 |
+| --- | --- |
+| `POST /api/seasonplan/{id}/actions`（`发布计划`，可带 `request_id`、`operator`） | 发布并返回核验回执 `receipt`；阻塞时 `ok=false` 但回执可查 |
+| `GET /api/business/release-receipt/{request_id}` | 响应丢失后按原申请取回原核验结果 |
+| `POST /api/business/release-receipt/{request_id}/continue` | 签收被拦的变更后用原申请继续办理 |
+| `GET /api/business/seasonplan-receipts/{plan_id}` | 计划的历史发布回执 |
+| `GET /api/business/change-verify/{change_id}` | 变更核验回执：本次被消费还是归下次发布，并双向核对归属 |
+| `GET /api/business/change-hold-plan` | 按覆盖田块列出被阻塞 / 可发布的计划 |
 
 ## 约定
 
 - 全部模块共享`frontend/src/views/WorkbenchView.vue|tsx`和一套资源路由。
 - 各模块的校验和状态流转位于对应的服务文件中。
-- 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
+- 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`；发布和签收动作额外返回 `receipt`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+- 固定路径的跨模块路由必须在 `/{module}/{entry_id}` 之前注册（见 `app/routers/__init__.py`）。

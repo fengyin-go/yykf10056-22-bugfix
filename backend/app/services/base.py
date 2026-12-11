@@ -13,6 +13,8 @@ class BaseModuleService:
     REQUIRED_FIELDS: list[str] = []
     STATUS_ORDER: list[str] = []
     ACTION_RULES: dict[str, str] = {}
+    # 状态流转中需要额外落库的附带字段：动作 -> 字段名列表
+    ACTION_FIELDS: dict[str, list[str]] = {}
     NEGATIVE_ACTIONS: list[str] = []
     ACTION_HOLD = None
 
@@ -64,17 +66,24 @@ class BaseModuleService:
         rows.append(entry)
         return entry, []
 
-    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def run_action(
+        self, entry_id: int, action: str, context: dict[str, Any] | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
         with store.edit(self.MODULE):
-            return self._run_action(entry_id, action)
+            return self._run_action(entry_id, action, context or {})
 
-    def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def _run_action(
+        self, entry_id: int, action: str, context: dict[str, Any] | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
         entry = store.find(self.MODULE, entry_id)
         if entry is None:
             return None, f"{self.ENTITY} {entry_id} 不存在或已归档"
         target = self.ACTION_RULES.get(action)
         if target is None:
             return None, f"动作「{action}」不属于{self.MODULE}可执行范围"
+        for field, value in (context or {}).items():
+            if field in self.ACTION_FIELDS.get(action, []):
+                entry[field] = value
         hold = self.ACTION_HOLD
         if hold and action == hold['action']:
             field = hold['match_field']
